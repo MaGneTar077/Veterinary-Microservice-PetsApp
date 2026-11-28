@@ -61,7 +61,7 @@ class ListVeterinaryPatientsServiceTest {
                 .thenReturn(new VeterinaryPatientRepositoryPort.PatientsPage(List.of(patient()), 1));
         when(petsServicePort.getPets(List.of(petId))).thenReturn(Map.of(petId,
                 new PetsServicePort.PetInfo(petId, UUID.randomUUID(), "Max", "DOG", "Criollo",
-                        "MALE", LocalDate.of(2021, 5, 10), "https://cdn/max.png", null, "CLAIMED")));
+                        "MALE", LocalDate.of(2021, 5, 10), "https://cdn/max.png", null, "CLAIMED", null, null)));
 
         ListVeterinaryPatientsResponse response = listVeterinaryPatientsService.list(veterinaryId, null, null);
 

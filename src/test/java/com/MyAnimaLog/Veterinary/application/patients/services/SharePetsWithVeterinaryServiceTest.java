@@ -121,7 +121,7 @@ class SharePetsWithVeterinaryServiceTest {
 
     private PetsServicePort.PetInfo pet(UUID petId, UUID owner, String name, String species) {
         return new PetsServicePort.PetInfo(petId, owner, name, species, "Criollo", "MALE",
-                LocalDate.of(2021, 5, 10), null, null, "CLAIMED");
+                LocalDate.of(2021, 5, 10), null, null, "CLAIMED", null, null);
     }
 
     private void petsAreOwnedByCaller() {

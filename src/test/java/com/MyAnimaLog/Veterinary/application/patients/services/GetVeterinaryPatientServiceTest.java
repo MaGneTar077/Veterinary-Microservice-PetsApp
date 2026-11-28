@@ -52,7 +52,7 @@ class GetVeterinaryPatientServiceTest {
                         .consentStatus(ConsentStatus.GRANTED).grantedAt(LocalDateTime.now()).build()));
         when(petsServicePort.getPets(java.util.List.of(petId))).thenReturn(Map.of(petId,
                 new PetsServicePort.PetInfo(petId, UUID.randomUUID(), "Max", "DOG", null, "MALE",
-                        null, null, null, "CLAIMED")));
+                        null, null, null, "CLAIMED", null, null)));
 
         GetVeterinaryPatientResponse response = getVeterinaryPatientService.get(veterinaryId, petId);
 

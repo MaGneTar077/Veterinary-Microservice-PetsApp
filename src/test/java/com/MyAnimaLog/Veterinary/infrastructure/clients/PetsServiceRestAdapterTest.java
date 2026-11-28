@@ -1,7 +1,12 @@
 package com.MyAnimaLog.Veterinary.infrastructure.clients;
 
 import com.MyAnimaLog.Veterinary.application.shared.ports.out.PetsServicePort;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.AlreadyClaimedException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.InvalidPhoneException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.OwnerContactRequiredException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.PatientNotFoundException;
 import com.MyAnimaLog.Veterinary.domain.shared.exceptions.ExternalServiceUnavailableException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,7 +64,7 @@ class PetsServiceRestAdapterTest {
         server.start();
 
         adapter = new PetsServiceRestAdapter(
-                "http://localhost:" + server.getAddress().getPort(), "test-internal-key");
+                "http://localhost:" + server.getAddress().getPort(), "test-internal-key", new ObjectMapper());
     }
 
     @AfterEach
@@ -191,6 +196,106 @@ class PetsServiceRestAdapterTest {
         nextStatus = 503;
 
         assertThatThrownBy(() -> adapter.getPets(List.of(UUID.randomUUID())))
+                .isInstanceOf(ExternalServiceUnavailableException.class);
+    }
+
+    @Test
+    void createWalkInPet_shouldPostToWalkInEndpoint_andReturnTheResult() {
+        UUID veterinaryId = UUID.randomUUID();
+        UUID petId = UUID.randomUUID();
+        nextResponseBody = """
+                {"petId":"%s","claimStatus":"UNCLAIMED",
+                 "ownerContact":{"fullName":"Laura Pérez","phone":"+573001234567","email":"laura@correo.com"}}
+                """.formatted(petId);
+
+        PetsServicePort.WalkInPetResult result = adapter.createWalkInPet(
+                veterinaryId,
+                new PetsServicePort.WalkInPetRequest("Luna", "DOG", "Criollo", "FEMALE", LocalDate.of(2022, 3, 10)),
+                new PetsServicePort.OwnerContact("Laura Pérez", "+573001234567", "laura@correo.com"));
+
+        RecordedRequest request = requests.poll();
+        assertThat(request.method()).isEqualTo("POST");
+        assertThat(request.path()).isEqualTo("/internal/pets/walk-in");
+        assertThat(request.body()).contains(veterinaryId.toString()).contains("Luna").contains("Laura");
+
+        assertThat(result.petId()).isEqualTo(petId);
+        assertThat(result.claimStatus()).isEqualTo("UNCLAIMED");
+        assertThat(result.ownerContact().fullName()).isEqualTo("Laura Pérez");
+    }
+
+    @Test
+    void createWalkInPet_shouldThrowOwnerContactRequired_whenPetsReportsThatCode() {
+        nextStatus = 400;
+        nextResponseBody = "{\"code\":\"OWNER_CONTACT_REQUIRED\"}";
+
+        assertThatThrownBy(() -> adapter.createWalkInPet(UUID.randomUUID(),
+                new PetsServicePort.WalkInPetRequest("Luna", "DOG", null, null, null),
+                new PetsServicePort.OwnerContact("Laura", null, null)))
+                .isInstanceOf(OwnerContactRequiredException.class);
+    }
+
+    @Test
+    void createWalkInPet_shouldThrowInvalidPhone_whenPetsReportsThatCode() {
+        nextStatus = 400;
+        nextResponseBody = "{\"code\":\"INVALID_PHONE\"}";
+
+        assertThatThrownBy(() -> adapter.createWalkInPet(UUID.randomUUID(),
+                new PetsServicePort.WalkInPetRequest("Luna", "DOG", null, null, null),
+                new PetsServicePort.OwnerContact("Laura", "123", null)))
+                .isInstanceOf(InvalidPhoneException.class);
+    }
+
+    @Test
+    void createWalkInPet_shouldThrowExternalServiceUnavailable_whenCodeIsNotRecognized() {
+        nextStatus = 400;
+        nextResponseBody = "{\"code\":\"SOMETHING_ELSE\"}";
+
+        assertThatThrownBy(() -> adapter.createWalkInPet(UUID.randomUUID(),
+                new PetsServicePort.WalkInPetRequest("Luna", "DOG", null, null, null),
+                new PetsServicePort.OwnerContact("Laura", "123", null)))
+                .isInstanceOf(ExternalServiceUnavailableException.class);
+    }
+
+    @Test
+    void generateClaimInvitation_shouldPostToClaimInvitationEndpoint_andReturnTheToken() {
+        UUID petId = UUID.randomUUID();
+        UUID veterinaryId = UUID.randomUUID();
+        nextResponseBody = "{\"token\":\"abc123\",\"expiresAt\":\"2026-12-12T15:00:00Z\",\"claimStatus\":\"INVITED\"}";
+
+        PetsServicePort.ClaimInvitationResult result = adapter.generateClaimInvitation(petId, veterinaryId);
+
+        RecordedRequest request = requests.poll();
+        assertThat(request.method()).isEqualTo("POST");
+        assertThat(request.path()).isEqualTo("/internal/pets/" + petId + "/claim-invitation");
+        assertThat(request.body()).contains(veterinaryId.toString());
+
+        assertThat(result.token()).isEqualTo("abc123");
+        assertThat(result.claimStatus()).isEqualTo("INVITED");
+    }
+
+    @Test
+    void generateClaimInvitation_shouldThrowPatientNotFound_whenPetsReportsThatCode() {
+        nextStatus = 404;
+        nextResponseBody = "{\"code\":\"PET_NOT_FOUND\"}";
+
+        assertThatThrownBy(() -> adapter.generateClaimInvitation(UUID.randomUUID(), UUID.randomUUID()))
+                .isInstanceOf(PatientNotFoundException.class);
+    }
+
+    @Test
+    void generateClaimInvitation_shouldThrowAlreadyClaimed_whenPetsReportsThatCode() {
+        nextStatus = 409;
+        nextResponseBody = "{\"code\":\"ALREADY_CLAIMED\"}";
+
+        assertThatThrownBy(() -> adapter.generateClaimInvitation(UUID.randomUUID(), UUID.randomUUID()))
+                .isInstanceOf(AlreadyClaimedException.class);
+    }
+
+    @Test
+    void generateClaimInvitation_shouldThrowExternalServiceUnavailable_whenPetsFails() {
+        nextStatus = 500;
+
+        assertThatThrownBy(() -> adapter.generateClaimInvitation(UUID.randomUUID(), UUID.randomUUID()))
                 .isInstanceOf(ExternalServiceUnavailableException.class);
     }
 }

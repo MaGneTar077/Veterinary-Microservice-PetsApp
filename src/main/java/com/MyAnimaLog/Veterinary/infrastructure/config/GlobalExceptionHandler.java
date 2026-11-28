@@ -33,8 +33,12 @@ import com.MyAnimaLog.Veterinary.domain.subscription.exceptions.NoActiveSubscrip
 import com.MyAnimaLog.Veterinary.domain.subscription.exceptions.SubscriptionNotFoundException;
 import com.MyAnimaLog.Veterinary.domain.patients.exceptions.InvalidInviteCodeException;
 import com.MyAnimaLog.Veterinary.domain.patients.exceptions.InvalidPetShareException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.AlreadyClaimedException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.InvalidPhoneException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.InvalidWalkInPetException;
 import com.MyAnimaLog.Veterinary.domain.patients.exceptions.LinkCodeNotFoundException;
 import com.MyAnimaLog.Veterinary.domain.patients.exceptions.NotLinkedToVeterinaryException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.OwnerContactRequiredException;
 import com.MyAnimaLog.Veterinary.domain.patients.exceptions.PatientNotFoundException;
 import com.MyAnimaLog.Veterinary.domain.patients.exceptions.PetNotOwnedException;
 import com.MyAnimaLog.Veterinary.domain.patients.exceptions.UserAlreadyLinkedException;
@@ -266,6 +270,26 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidPetShareException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidPetShare(InvalidPetShareException ex) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), "VALIDATION_ERROR");
+    }
+
+    @ExceptionHandler(InvalidWalkInPetException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidWalkInPet(InvalidWalkInPetException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), "VALIDATION_ERROR");
+    }
+
+    @ExceptionHandler(OwnerContactRequiredException.class)
+    public ResponseEntity<Map<String, Object>> handleOwnerContactRequired(OwnerContactRequiredException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), "OWNER_CONTACT_REQUIRED");
+    }
+
+    @ExceptionHandler(InvalidPhoneException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidPhone(InvalidPhoneException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), "INVALID_PHONE");
+    }
+
+    @ExceptionHandler(AlreadyClaimedException.class)
+    public ResponseEntity<Map<String, Object>> handleAlreadyClaimed(AlreadyClaimedException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "ALREADY_CLAIMED");
     }
 
     @ExceptionHandler(InvalidClinicServiceException.class)

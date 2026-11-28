@@ -1,15 +1,24 @@
 package com.MyAnimaLog.Veterinary.infrastructure.clients;
 
 import com.MyAnimaLog.Veterinary.application.shared.ports.out.PetsServicePort;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.AlreadyClaimedException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.InvalidPhoneException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.InvalidWalkInPetException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.OwnerContactRequiredException;
+import com.MyAnimaLog.Veterinary.domain.patients.exceptions.PatientNotFoundException;
 import com.MyAnimaLog.Veterinary.domain.shared.exceptions.ExternalServiceUnavailableException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +33,12 @@ import java.util.UUID;
  * clínica puede ver la historia clínica de una mascota, así que un Pets caído tiene que cortar la
  * operación, no convertirse en un "no es tu mascota" (que daría un 403 engañoso) ni en un
  * "sí, adelante".
+ *
+ * <p>Las operaciones de walk-in (WALKIN_CONTRATO.md §4.1/§4.2) sí distinguen el código de error que
+ * Pets reporta en un 4xx ({@code code} en el cuerpo) de una falla real del servicio: solo los
+ * códigos documentados en el contrato se traducen a la excepción de dominio correspondiente,
+ * cualquier otra cosa (red, 5xx, un código que no se reconoce) cae a
+ * {@code ExternalServiceUnavailableException} — nunca se asume "validación" por default.
  */
 @Component
 public class PetsServiceRestAdapter implements PetsServicePort {
@@ -32,9 +47,12 @@ public class PetsServiceRestAdapter implements PetsServicePort {
     private static final String HEADER = "X-Internal-Api-Key";
 
     private final RestClient restClient;
+    private final ObjectMapper objectMapper;
 
     public PetsServiceRestAdapter(@Value("${app.pets-service.base-url}") String baseUrl,
-                                   @Value("${app.security.internal-api-key}") String internalApiKey) {
+                                   @Value("${app.security.internal-api-key}") String internalApiKey,
+                                   ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .defaultHeader(HEADER, internalApiKey)
@@ -97,10 +115,100 @@ public class PetsServiceRestAdapter implements PetsServicePort {
         }
     }
 
+    @Override
+    public WalkInPetResult createWalkInPet(UUID veterinaryId, WalkInPetRequest pet, OwnerContact owner) {
+        try {
+            WalkInResponseBody response = restClient.post()
+                    .uri("/internal/pets/walk-in")
+                    .body(new WalkInRequestBody(veterinaryId, pet, owner))
+                    .retrieve()
+                    .body(WalkInResponseBody.class);
+            if (response == null || response.petId() == null) {
+                throw new ExternalServiceUnavailableException("Pets service returned an empty body");
+            }
+            return new WalkInPetResult(response.petId(), response.claimStatus(), response.ownerContact());
+        } catch (HttpClientErrorException ex) {
+            throw mapWalkInError(ex, veterinaryId);
+        } catch (RestClientException ex) {
+            log.error("Pets walk-in pet creation failed for veterinaryId={}", veterinaryId, ex);
+            throw new ExternalServiceUnavailableException("Pets walk-in pet creation failed", ex);
+        }
+    }
+
+    @Override
+    public ClaimInvitationResult generateClaimInvitation(UUID petId, UUID veterinaryId) {
+        try {
+            ClaimInvitationResponseBody response = restClient.post()
+                    .uri("/internal/pets/{petId}/claim-invitation", petId)
+                    .body(new ClaimInvitationRequestBody(veterinaryId))
+                    .retrieve()
+                    .body(ClaimInvitationResponseBody.class);
+            if (response == null || response.token() == null) {
+                throw new ExternalServiceUnavailableException("Pets service returned an empty body");
+            }
+            return new ClaimInvitationResult(response.token(), response.expiresAt(), response.claimStatus());
+        } catch (HttpClientErrorException ex) {
+            throw mapClaimInvitationError(ex, petId);
+        } catch (RestClientException ex) {
+            log.error("Pets claim-invitation call failed for petId={}", petId, ex);
+            throw new ExternalServiceUnavailableException("Pets claim-invitation call failed", ex);
+        }
+    }
+
+    private RuntimeException mapWalkInError(HttpClientErrorException ex, UUID veterinaryId) {
+        String code = extractCode(ex);
+        if ("INVALID_PHONE".equals(code)) {
+            return new InvalidPhoneException();
+        }
+        if ("OWNER_CONTACT_REQUIRED".equals(code)) {
+            return new OwnerContactRequiredException();
+        }
+        if ("VALIDATION_ERROR".equals(code)) {
+            return new InvalidWalkInPetException();
+        }
+        log.error("Pets walk-in pet creation rejected for veterinaryId={} with code={}", veterinaryId, code);
+        return new ExternalServiceUnavailableException("Pets walk-in pet creation failed");
+    }
+
+    private RuntimeException mapClaimInvitationError(HttpClientErrorException ex, UUID petId) {
+        String code = extractCode(ex);
+        if ("PET_NOT_FOUND".equals(code)) {
+            return new PatientNotFoundException();
+        }
+        if ("ALREADY_CLAIMED".equals(code)) {
+            return new AlreadyClaimedException();
+        }
+        log.error("Pets claim-invitation call rejected for petId={} with code={}", petId, code);
+        return new ExternalServiceUnavailableException("Pets claim-invitation call failed");
+    }
+
+    /** {@code null} si el cuerpo no es JSON o no trae {@code code} — nunca lanza por esto. */
+    private String extractCode(HttpClientErrorException ex) {
+        try {
+            JsonNode node = objectMapper.readTree(ex.getResponseBodyAsString());
+            JsonNode codeNode = node.path("code");
+            return codeNode.isMissingNode() ? null : codeNode.asText(null);
+        } catch (Exception parseEx) {
+            return null;
+        }
+    }
+
     private record BatchRequest(List<UUID> ids) {
     }
 
     /** {@code Boolean} y no {@code boolean}: así un cuerpo sin el campo no se lee como {@code false}. */
     private record OwnerResponse(Boolean isOwner) {
+    }
+
+    private record WalkInRequestBody(UUID veterinaryId, WalkInPetRequest pet, OwnerContact owner) {
+    }
+
+    private record WalkInResponseBody(UUID petId, String claimStatus, OwnerContact ownerContact) {
+    }
+
+    private record ClaimInvitationRequestBody(UUID veterinaryId) {
+    }
+
+    private record ClaimInvitationResponseBody(String token, OffsetDateTime expiresAt, String claimStatus) {
     }
 }

@@ -1,6 +1,7 @@
 package com.MyAnimaLog.Veterinary.application.shared.ports.out;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,15 +38,45 @@ public interface PetsServicePort {
     Map<UUID, PetInfo> getPets(List<UUID> petIds);
 
     /**
+     * {@code POST /internal/pets/walk-in} (WALKIN_CONTRATO.md §4.1): crea la mascota en nombre de la
+     * clínica, sin dueño. Lanza {@code OwnerContactRequiredException}/{@code InvalidPhoneException}/
+     * {@code InvalidWalkInPetException} si Pets rechaza los datos, y
+     * {@code ExternalServiceUnavailableException} (503) ante cualquier otra falla.
+     */
+    WalkInPetResult createWalkInPet(UUID veterinaryId, WalkInPetRequest pet, OwnerContact owner);
+
+    /**
+     * {@code POST /internal/pets/{petId}/claim-invitation} (WALKIN_CONTRATO.md §4.2): genera (o
+     * reenvía) la invitación de reclamo. Lanza {@code PatientNotFoundException} (404, mascota de
+     * otra clínica o inexistente) o {@code AlreadyClaimedException} (409) si Pets los reporta, y
+     * {@code ExternalServiceUnavailableException} (503) ante cualquier otra falla.
+     */
+    ClaimInvitationResult generateClaimInvitation(UUID petId, UUID veterinaryId);
+
+    /**
      * {@code ownerId} es {@code null} en una mascota registrada por una clínica que todavía nadie
-     * reclamó (Fase 4B).
-     *
-     * <p>No incluye el {@code ownerContact} que Pets también devuelve: solo lo necesitan los
-     * pacientes walk-in de la Fase 4B y su forma exacta no está acordada todavía. Jackson ignora las
-     * propiedades que no estén acá, así que agregarlo después no rompe nada.
+     * reclamó (Fase 4B). {@code claimInvitationExpiresAt}/{@code ownerContact} solo vienen cuando
+     * {@code claimStatus != CLAIMED} (WALKIN_CONTRATO.md §4.3); nunca se loguean ni se exponen fuera
+     * de la clínica que registró la mascota.
      */
     record PetInfo(UUID id, UUID ownerId, String name, String species, String breed, String sex,
                     LocalDate birthDate, String photoUrl, UUID createdByVeterinaryId,
-                    String claimStatus) {
+                    String claimStatus, OffsetDateTime claimInvitationExpiresAt,
+                    OwnerContact ownerContact) {
+    }
+
+    /** Datos mínimos del dueño temporal: {@code fullName} obligatorio, {@code phone}/{@code email} al menos uno. */
+    record OwnerContact(String fullName, String phone, String email) {
+    }
+
+    /** {@code pet}: exactamente los campos que Pets ya exige para crear una mascota, sin inventar nada. */
+    record WalkInPetRequest(String name, String species, String breed, String sex, LocalDate birthDate) {
+    }
+
+    record WalkInPetResult(UUID petId, String claimStatus, OwnerContact ownerContact) {
+    }
+
+    /** {@code token} solo se devuelve en esta llamada, una vez (WALKIN_CONTRATO.md §4.2). */
+    record ClaimInvitationResult(String token, OffsetDateTime expiresAt, String claimStatus) {
     }
 }
