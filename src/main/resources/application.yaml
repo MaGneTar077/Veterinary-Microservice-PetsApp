@@ -80,6 +80,12 @@ app:
     # Vacía = el inviteLink que ve la clínica sale como "?code=XXXXXXXX" sin dominio (inservible);
     # el código en sí sigue funcionando si se escribe a mano en la app.
     base-url: ${LINK_BASE_URL:}
+  claim:
+    # Pantalla del frontend que recibe el token de reclamo de un paciente walk-in
+    # (WALKIN_CONTRATO.md §6.2/§10). Vacía = el inviteLink sale como "/<token>" sin dominio
+    # (inservible); el token en sí sigue funcionando si se pega a mano. Mismo patrón que
+    # LINK_BASE_URL/INVITATION_BASE_URL: la app arranca igual si falta.
+    base-url: ${CLAIM_BASE_URL:}
   events:
     enabled: ${EVENTS_ENABLED:true}
   security:
