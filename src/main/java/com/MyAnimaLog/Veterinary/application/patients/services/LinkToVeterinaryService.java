@@ -13,7 +13,6 @@ import com.MyAnimaLog.Veterinary.application.shared.ports.out.EventPublisherPort
 import com.MyAnimaLog.Veterinary.application.shared.ports.out.UserServicePort;
 import com.MyAnimaLog.Veterinary.application.staff.ports.out.VeterinaryEmployeeRepositoryPort;
 import com.MyAnimaLog.Veterinary.domain.clinic.model.Veterinary;
-import com.MyAnimaLog.Veterinary.domain.patients.enums.LinkStatus;
 import com.MyAnimaLog.Veterinary.domain.patients.model.UserVeterinaryLink;
 import com.MyAnimaLog.Veterinary.domain.shared.enums.VeterinaryEventType;
 import com.MyAnimaLog.Veterinary.domain.staff.enums.EmployeeRole;
@@ -78,24 +77,10 @@ public class LinkToVeterinaryService implements LinkToVeterinaryUseCase {
      * filas {@code LINKED} del par, y así tampoco se pierde el historial.
      */
     private UserVeterinaryLink upsertLink(AuthenticatedUser caller, UUID veterinaryId, LocalDateTime now) {
-        UserVeterinaryLink base = linkRepositoryPort.findLatestLink(caller.userId(), veterinaryId)
-                .map(existing -> existing.toBuilder().build())
-                .orElseGet(() -> UserVeterinaryLink.builder()
-                        .id(UUID.randomUUID())
-                        .userId(caller.userId())
-                        .veterinaryId(veterinaryId)
-                        .build());
-
-        return base.toBuilder()
-                .status(LinkStatus.LINKED)
-                .linkedAt(now)
-                .unlinkedAt(null)
-                // El snapshot se refresca al (re)vincularse: si venía de una desvinculación, el
-                // correo y el teléfono habían sido borrados por UnlinkService (Ley 1581 de 2012).
-                .ownerName(resolveName(caller.userId()))
-                .ownerEmail(caller.email())
-                .ownerPhone(null)
-                .build();
+        // El snapshot se refresca al (re)vincularse: si venía de una desvinculación, el correo y
+        // el teléfono habían sido borrados por UnlinkService (Ley 1581 de 2012).
+        return OwnerLinks.linkOwner(linkRepositoryPort, caller.userId(), veterinaryId,
+                resolveName(caller.userId()), caller.email(), null, now);
     }
 
     /**
