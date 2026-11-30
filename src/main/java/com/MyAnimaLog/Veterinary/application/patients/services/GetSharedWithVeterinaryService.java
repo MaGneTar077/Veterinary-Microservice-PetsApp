@@ -4,11 +4,11 @@ import com.MyAnimaLog.Veterinary.application.patients.dto.GetSharedWithVeterinar
 import com.MyAnimaLog.Veterinary.application.patients.ports.in.GetSharedWithVeterinaryUseCase;
 import com.MyAnimaLog.Veterinary.application.patients.ports.out.UserVeterinaryLinkRepositoryPort;
 import com.MyAnimaLog.Veterinary.application.patients.ports.out.VeterinaryPatientRepositoryPort;
+import com.MyAnimaLog.Veterinary.domain.patients.enums.PatientOrigin;
 import com.MyAnimaLog.Veterinary.domain.patients.model.VeterinaryPatient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -16,9 +16,11 @@ import java.util.UUID;
  * reserve con clínicas que tienen compartida su mascota, sin depender de que exista un empleado
  * activo concreto (a diferencia del atajo provisional que usaba {@code access}).
  *
- * <p>{@code shared} exige dos cosas a la vez: consentimiento {@code GRANTED} de esa mascota con esa
- * clínica, <strong>y</strong> que el dueño que lo dio ({@code grantedBy}) siga vinculado
- * ({@code LINKED}) a esa clínica — si se desvinculó, {@code UnlinkService} ya revocó el
+ * <p>{@code shared} exige consentimiento {@code GRANTED} de esa mascota con esa clínica, y además
+ * una de dos cosas (WALKIN_CONTRATO.md §8): que sea un paciente walk-in
+ * ({@code origin = REGISTERED_BY_CLINIC}) — no tiene dueño vinculado todavía y aun así la clínica
+ * puede atenderlo — o que el dueño que dio el consentimiento ({@code grantedBy}) siga vinculado
+ * ({@code LINKED}) a esa clínica. Si se desvinculó, {@code UnlinkService} ya revocó el
  * consentimiento en la misma transacción, pero esta doble verificación no depende de ese orden.
  *
  * <p><strong>Nunca responde 404</strong>, igual que {@code access}: clínica inexistente, mascota
@@ -37,11 +39,18 @@ public class GetSharedWithVeterinaryService implements GetSharedWithVeterinaryUs
     public GetSharedWithVeterinaryResponse get(UUID veterinaryId, UUID petId) {
         boolean shared = patientRepositoryPort.findByVeterinaryIdAndPetId(veterinaryId, petId)
                 .filter(VeterinaryPatient::isGranted)
-                .map(VeterinaryPatient::getGrantedBy)
-                .filter(Objects::nonNull)
-                .flatMap(ownerId -> linkRepositoryPort.findActiveLink(ownerId, veterinaryId))
+                .filter(patient -> isWalkIn(patient) || hasLinkedOwner(patient, veterinaryId))
                 .isPresent();
 
         return GetSharedWithVeterinaryResponse.builder().shared(shared).build();
+    }
+
+    private boolean isWalkIn(VeterinaryPatient patient) {
+        return patient.getOrigin() == PatientOrigin.REGISTERED_BY_CLINIC;
+    }
+
+    private boolean hasLinkedOwner(VeterinaryPatient patient, UUID veterinaryId) {
+        return patient.getGrantedBy() != null
+                && linkRepositoryPort.findActiveLink(patient.getGrantedBy(), veterinaryId).isPresent();
     }
 }

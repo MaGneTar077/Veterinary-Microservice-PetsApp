@@ -8,6 +8,7 @@ import com.MyAnimaLog.Veterinary.application.professional.ports.out.Professional
 import com.MyAnimaLog.Veterinary.application.staff.ports.out.VeterinaryEmployeeRepositoryPort;
 import com.MyAnimaLog.Veterinary.domain.clinic.enums.VeterinaryStatus;
 import com.MyAnimaLog.Veterinary.domain.patients.enums.ConsentStatus;
+import com.MyAnimaLog.Veterinary.domain.patients.enums.PatientOrigin;
 import com.MyAnimaLog.Veterinary.domain.patients.model.VeterinaryPatient;
 import com.MyAnimaLog.Veterinary.domain.professional.enums.IdDocumentType;
 import com.MyAnimaLog.Veterinary.domain.professional.enums.LicenseStatus;
@@ -96,6 +97,34 @@ class Fase4APatientAccessPersistenceIntegrationTest {
                 .grantedAt(LocalDateTime.now())
                 .createdAt(LocalDateTime.now())
                 .build());
+    }
+
+    /** WALKIN_CONTRATO.md §8: {@code granted_by NULL} con {@code origin REGISTERED_BY_CLINIC} debe aceptar el INSERT y resolver igual. */
+    private void persistWalkInPatient(UUID veterinaryId, UUID petId, ConsentStatus status) {
+        patientRepositoryPort.save(VeterinaryPatient.builder()
+                .id(UUID.randomUUID())
+                .veterinaryId(veterinaryId)
+                .petId(petId)
+                .origin(PatientOrigin.REGISTERED_BY_CLINIC)
+                .consentStatus(status)
+                .grantedBy(null)
+                .grantedAt(LocalDateTime.now())
+                .createdAt(LocalDateTime.now())
+                .build());
+    }
+
+    @Test
+    void findAccess_shouldReportGrantedConsent_forAWalkInPatientWithoutAnOwner() {
+        UUID veterinaryId = persistClinic(VeterinaryStatus.ACTIVE);
+        UUID userId = UUID.randomUUID();
+        UUID petId = UUID.randomUUID();
+        persistEmployee(veterinaryId, userId, EmployeeRole.RECEPTIONIST, true);
+        persistWalkInPatient(veterinaryId, petId, ConsentStatus.GRANTED);
+        entityManager.flush();
+
+        AccessRow row = accessRepositoryPort.findAccess(veterinaryId, petId, userId).orElseThrow();
+
+        assertThat(row.petConsentStatus()).isEqualTo(ConsentStatus.GRANTED);
     }
 
     @Test

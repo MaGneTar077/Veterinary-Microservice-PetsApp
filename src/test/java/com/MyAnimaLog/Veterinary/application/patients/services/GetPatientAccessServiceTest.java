@@ -147,6 +147,20 @@ class GetPatientAccessServiceTest {
                 .contains(Permission.CLINICAL_WRITE);
     }
 
+    /**
+     * WALKIN_CONTRATO.md §8: {@code access} no distingue {@code origin} ni mira {@code grantedBy} —
+     * un paciente walk-in {@code GRANTED} sin dueño vinculado da acceso igual que uno compartido por
+     * su dueño, porque la consulta (ver {@code PatientAccessJpaRepository}) solo mira
+     * {@code consentStatus}.
+     */
+    @Test
+    void getAccess_shouldGrantAccess_forAWalkInPatient_withoutRequiringALinkedOwner() {
+        mockRow(new AccessRow(VeterinaryStatus.ACTIVE, employeeId, EmployeeRole.RECEPTIONIST, true,
+                null, ConsentStatus.GRANTED));
+
+        assertThat(getPatientAccessService.getAccess(veterinaryId, petId, userId).isHasAccess()).isTrue();
+    }
+
     @Test
     void getAccess_shouldGiveReceptionistNoClinicalPermissions() {
         mockRow(new AccessRow(VeterinaryStatus.ACTIVE, employeeId, EmployeeRole.RECEPTIONIST, true,

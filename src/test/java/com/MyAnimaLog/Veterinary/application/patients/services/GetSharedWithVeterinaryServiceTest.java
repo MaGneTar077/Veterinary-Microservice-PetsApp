@@ -3,6 +3,7 @@ package com.MyAnimaLog.Veterinary.application.patients.services;
 import com.MyAnimaLog.Veterinary.application.patients.ports.out.UserVeterinaryLinkRepositoryPort;
 import com.MyAnimaLog.Veterinary.application.patients.ports.out.VeterinaryPatientRepositoryPort;
 import com.MyAnimaLog.Veterinary.domain.patients.enums.ConsentStatus;
+import com.MyAnimaLog.Veterinary.domain.patients.enums.PatientOrigin;
 import com.MyAnimaLog.Veterinary.domain.patients.model.UserVeterinaryLink;
 import com.MyAnimaLog.Veterinary.domain.patients.model.VeterinaryPatient;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,6 +81,33 @@ class GetSharedWithVeterinaryServiceTest {
     @Test
     void get_shouldBeFalse_withStatus200_whenTheClinicOrPetDoNotExist() {
         when(patientRepositoryPort.findByVeterinaryIdAndPetId(veterinaryId, petId)).thenReturn(Optional.empty());
+
+        assertThat(getSharedWithVeterinaryService.get(veterinaryId, petId).isShared()).isFalse();
+    }
+
+    /** WALKIN_CONTRATO.md §8: un paciente walk-in sin dueño vinculado todavía igual es {@code shared}. */
+    @Test
+    void get_shouldBeTrue_forAGrantedWalkInPatient_withoutAnyLinkedOwner() {
+        VeterinaryPatient walkIn = VeterinaryPatient.builder()
+                .id(UUID.randomUUID()).veterinaryId(veterinaryId).petId(petId)
+                .origin(PatientOrigin.REGISTERED_BY_CLINIC)
+                .consentStatus(ConsentStatus.GRANTED).grantedBy(null).grantedAt(LocalDateTime.now())
+                .build();
+        when(patientRepositoryPort.findByVeterinaryIdAndPetId(veterinaryId, petId))
+                .thenReturn(Optional.of(walkIn));
+
+        assertThat(getSharedWithVeterinaryService.get(veterinaryId, petId).isShared()).isTrue();
+    }
+
+    @Test
+    void get_shouldBeFalse_forARevokedWalkInPatient() {
+        VeterinaryPatient walkIn = VeterinaryPatient.builder()
+                .id(UUID.randomUUID()).veterinaryId(veterinaryId).petId(petId)
+                .origin(PatientOrigin.REGISTERED_BY_CLINIC)
+                .consentStatus(ConsentStatus.REVOKED).grantedBy(null)
+                .build();
+        when(patientRepositoryPort.findByVeterinaryIdAndPetId(veterinaryId, petId))
+                .thenReturn(Optional.of(walkIn));
 
         assertThat(getSharedWithVeterinaryService.get(veterinaryId, petId).isShared()).isFalse();
     }
