@@ -4,6 +4,7 @@ import com.MyAnimaLog.Veterinary.application.patients.dto.ListVeterinaryPatients
 import com.MyAnimaLog.Veterinary.application.patients.ports.out.VeterinaryPatientRepositoryPort;
 import com.MyAnimaLog.Veterinary.application.shared.ports.out.PetsServicePort;
 import com.MyAnimaLog.Veterinary.application.shared.services.VeterinaryAuthorizationService;
+import com.MyAnimaLog.Veterinary.domain.patients.enums.PatientOrigin;
 import com.MyAnimaLog.Veterinary.domain.patients.model.VeterinaryPatient;
 import com.MyAnimaLog.Veterinary.domain.shared.exceptions.ExternalServiceUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +69,24 @@ class ListVeterinaryPatientsServiceTest {
         assertThat(response.getItems()).hasSize(1);
         assertThat(response.getItems().get(0).getName()).isEqualTo("Max");
         assertThat(response.getTotal()).isEqualTo(1);
+    }
+
+    @Test
+    void list_shouldIncludeWalkInFields_forAWalkInPatient() {
+        VeterinaryPatient walkIn = patient().toBuilder().origin(PatientOrigin.REGISTERED_BY_CLINIC).build();
+        when(patientRepositoryPort.findGrantedByVeterinaryId(veterinaryId, 0, 20))
+                .thenReturn(new VeterinaryPatientRepositoryPort.PatientsPage(List.of(walkIn), 1));
+        when(petsServicePort.getPets(List.of(petId))).thenReturn(Map.of(petId,
+                new PetsServicePort.PetInfo(petId, null, "Luna", "DOG", null, null, null, null, veterinaryId,
+                        "UNCLAIMED", null,
+                        new PetsServicePort.OwnerContact("Laura Pérez", "+573001234567", null))));
+
+        ListVeterinaryPatientsResponse response = listVeterinaryPatientsService.list(veterinaryId, null, null);
+
+        ListVeterinaryPatientsResponse.Patient dto = response.getItems().get(0);
+        assertThat(dto.getOrigin()).isEqualTo("REGISTERED_BY_CLINIC");
+        assertThat(dto.getClaimStatus()).isEqualTo("UNCLAIMED");
+        assertThat(dto.getOwnerContact().getFullName()).isEqualTo("Laura Pérez");
     }
 
     @Test

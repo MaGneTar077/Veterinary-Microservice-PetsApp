@@ -80,7 +80,7 @@ public class WalkInPatientService implements WalkInPatientUseCase {
                 .petId(result.petId())
                 .claimStatus(result.claimStatus())
                 .claimInvitationExpiresAt(null)
-                .ownerContact(toDto(result.ownerContact()))
+                .ownerContact(OwnerContacts.toDto(result.ownerContact()))
                 .build();
     }
 
@@ -103,17 +103,6 @@ public class WalkInPatientService implements WalkInPatientUseCase {
         }
         return new PetsServicePort.WalkInPetRequest(
                 pet.getName(), pet.getSpecies(), pet.getBreed(), pet.getSex(), pet.getBirthDate());
-    }
-
-    private OwnerContactDto toDto(PetsServicePort.OwnerContact contact) {
-        if (contact == null) {
-            return null;
-        }
-        return OwnerContactDto.builder()
-                .fullName(contact.fullName())
-                .phone(contact.phone())
-                .email(contact.email())
-                .build();
     }
 
     private String blankToNull(String value) {

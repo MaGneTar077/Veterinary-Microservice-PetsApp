@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,5 +39,12 @@ public class ListVeterinaryPatientsResponse {
         private String photoUrl;
         private UUID ownerUserId;
         private LocalDateTime grantedAt;
+
+        /** {@code SHARED_BY_OWNER} | {@code REGISTERED_BY_CLINIC} (WALKIN_CONTRATO.md §6.3). */
+        private String origin;
+        private String claimStatus;
+        private OffsetDateTime claimInvitationExpiresAt;
+        /** Solo presente mientras {@code claimStatus != CLAIMED}; nunca se devuelve fuera de la clínica creadora. */
+        private OwnerContactDto ownerContact;
     }
 }

@@ -73,6 +73,10 @@ public class ListVeterinaryPatientsService implements ListVeterinaryPatientsUseC
                 .photoUrl(pet.photoUrl())
                 .ownerUserId(pet.ownerId())
                 .grantedAt(patient.getGrantedAt())
+                .origin(patient.getOrigin().name())
+                .claimStatus(pet.claimStatus())
+                .claimInvitationExpiresAt(pet.claimInvitationExpiresAt())
+                .ownerContact(OwnerContacts.toDto(pet.ownerContact()))
                 .build();
     }
 }
