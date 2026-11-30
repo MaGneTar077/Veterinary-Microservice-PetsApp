@@ -642,30 +642,27 @@ Reglas de `Share`:
 
 ### 7.3 Pacientes desde la clínica
 
+**Implementado en la Fase 4B siguiendo `docs/integracion/WALKIN_CONTRATO.md` (ver también
+`docs/FASE_4B_WALKIN.md`), no este boceto original** — difiere en el request de `RegisterWalkInPatient`
+(sin `documentType`/`documentNumber`/`sendClaimInvitation`: la invitación es un endpoint separado,
+nunca por email) y en que reusa los valores de `origin` que ya existían desde la 4A
+(`SHARED_BY_OWNER`/`REGISTERED_BY_CLINIC`), sin introducir `APP_SHARED`/`WALK_IN`.
+
 | Método | Ruta | Token / permiso | Caso de uso |
 |---|---|---|---|
-| GET | `/veterinaries/{id}/patients?q=&species=&page=&size=` | `CLINICAL_READ_BASIC` | `ListVeterinaryPatients` 🆕 (búsqueda full-text en snapshot + teléfono exacto) |
-| GET | `/veterinaries/{id}/patients/{petId}` | `CLINICAL_READ_BASIC` | `GetVeterinaryPatient` 🆕 (datos de Pets en vivo vía batch) |
-| POST | `/veterinaries/{id}/patients/walk-in` | `PATIENT_REGISTER` | `RegisterWalkInPatient` 🆕 |
-| POST | `/veterinaries/{id}/patients/{petId}/claim-invitation` | `PATIENT_REGISTER` | `SendPetClaimInvitation` 🆕 |
+| GET | `/veterinaries/{id}/patients?page=&size=` | `CLINICAL_READ_BASIC` | `ListVeterinaryPatients` ✅ (agrega `origin`/`claimStatus`/`claimInvitationExpiresAt`/`ownerContact`; búsqueda full-text pendiente) |
+| GET | `/veterinaries/{id}/patients/{petId}` | `CLINICAL_READ_BASIC` | `GetVeterinaryPatient` ✅ |
+| POST | `/veterinaries/{id}/patients/walk-in` | `PATIENT_REGISTER` | `WalkInPatient` ✅ |
+| POST | `/veterinaries/{id}/patients/{petId}/claim-invitation` | `PATIENT_REGISTER` | `GenerateClaimInvitation` ✅ |
+| POST | `/internal/veterinaries/{id}/patients/{petId}/claimed` | `INTERNAL_SERVICE` | `MarkPatientClaimed` ✅ (la llama Pets; idempotente, reusa `OwnerLinks` de la 4A) |
 
-`RegisterWalkInPatient` (dueño sin app):
-
-```json
-{
-  "pet":   { "name": "Max", "species": "DOG", "breed": "Criollo", "sex": "MALE", "birthDate": "2021-05-10" },
-  "owner": { "fullName": "Carlos Pérez", "phone": "+573001234567", "email": "carlos@correo.com",
-             "documentType": "CC", "documentNumber": "1047…" },
-  "sendClaimInvitation": true
-}
-```
-
-1. Llama `PetsServicePort.createClinicPet(...)` → Pets crea la mascota con `owner_id = null` y `created_by_veterinary_id` (requiere PETS-05).
-2. Crea `veterinary_patients` con `origin = REGISTERED_BY_CLINIC`, `consent_status = GRANTED`, `granted_by = null`.
-3. Si `sendClaimInvitation` y hay email → `PetsServicePort.createClaimInvitation(petId, email, veterinaryId)` (requiere PETS-06). Pets publica el evento y Notifications envía el email.
-4. Si el paso 1 funcionó pero el 2 falla → llamar `PetsServicePort.deleteClinicPet(petId)` (compensación). Loguear si la compensación falla.
-
-Cuando el dueño reclama la mascota en la app, el consentimiento con la clínica que la registró **se mantiene** (el texto de aceptación del reclamo lo dice explícitamente). No hace falta callback: Veterinary no guarda `owner_id`, lo pide a Pets cuando lo necesita.
+`WalkInPatient` (dueño sin app): crea la mascota en Pets sin dueño (`PetsServicePort.createWalkInPet`)
+y una fila `veterinary_patients` con `origin = REGISTERED_BY_CLINIC`, `consent_status = GRANTED`,
+`granted_by = null`. Cuando el dueño reclama la mascota (del lado de Pets), el consentimiento con la
+clínica que la registró **se mantiene**; Pets llama a `MarkPatientClaimed` para que Veterinary cree el
+vínculo y asigne `granted_by`. Si esa llamada falla, `ListVeterinaryPatients` la repara best-effort
+(`PatientClaimReconciler`) al listar — no hay compensación ni rollback de la mascota en Pets, el
+walk-in no se revierte.
 
 ### 7.4 Endpoint interno de acceso
 
@@ -872,9 +869,22 @@ Contrato para el frontend y Notifications: **`FASE_3_PERSONAL.md`**. Suite 919/9
 - ☑ **VET-29** Endpoint interno `access` (§7.4, una sola consulta JPQL) y `summary`, con test de cada caso de `hasAccess=false` contra Postgres real. *Desbloqueó PETS-03, MED-03, CAL-02 — Medical ya consume `access`/`summary` en producción.*
 - Documentación: `docs/FASE_4A_VINCULACION.md` (frontend) y `docs/integracion/VETERINARY_REQUERIMIENTOS_DESDE_MEDICAL.md` (contrato con Medical).
 
-### Fase 4B — Pacientes sin app *(pendiente, requiere PETS-05/06)*
+### Fase 4B — Pacientes sin app *(lado Veterinary completo; PETS-05/06 siguen pendientes del lado de Pets)*
 
-- ☐ **VET-28** `ListVeterinaryPatients`/`GetVeterinaryPatient` ya existen desde la 4A; falta `RegisterWalkInPatient` (con compensación si falla el guardado después de crear la mascota en Pets) y `SendPetClaimInvitation`.
+- ☑ **VET-28** `WalkInPatient` (`POST .../patients/walk-in`) y `GenerateClaimInvitation`
+  (`POST .../patients/{petId}/claim-invitation`) implementados siguiendo
+  `docs/integracion/WALKIN_CONTRATO.md` — ver `docs/FASE_4B_WALKIN.md`. `ListVeterinaryPatients`/
+  `GetVeterinaryPatient` (ya existían desde la 4A) agregan `origin`/`claimStatus`/
+  `claimInvitationExpiresAt`/`ownerContact`. Sin compensación en `WalkInPatient`: Pets no está
+  desplegado todavía, así que el camino de falla real (crear en Pets ok, guardar en Veterinary falla)
+  no se pudo probar contra el servicio real — queda como límite conocido hasta que Pets despliegue
+  su parte.
+- ☑ `access`/`shared` aceptan pacientes `REGISTERED_BY_CLINIC` sin dueño vinculado; `MarkPatientClaimed`
+  (interno, lo llama Pets) crea el vínculo del dueño; `PatientClaimReconciler` repara al listar si esa
+  llamada falló.
+- ☐ Pendiente del lado de **Pets**: `POST /internal/pets/walk-in`, `POST /internal/pets/{petId}/claim-invitation`,
+  los campos nuevos de `POST /internal/pets/batch`, la API pública de reclamo (`preview`/`accept`) y
+  el job de limpieza de contactos (`WALKIN_CONTRATO.md` §4/§5/§12).
 
 ### Fase 5 — Catálogo, horarios y agenda *(completa, VET-30/31/32/33)*
 
