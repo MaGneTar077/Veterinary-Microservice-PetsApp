@@ -2,8 +2,10 @@ package com.MyAnimaLog.Veterinary.application.patients.services;
 
 import com.MyAnimaLog.Veterinary.application.patients.dto.ListVeterinaryPatientsResponse;
 import com.MyAnimaLog.Veterinary.application.patients.ports.in.ListVeterinaryPatientsUseCase;
+import com.MyAnimaLog.Veterinary.application.patients.ports.out.UserVeterinaryLinkRepositoryPort;
 import com.MyAnimaLog.Veterinary.application.patients.ports.out.VeterinaryPatientRepositoryPort;
 import com.MyAnimaLog.Veterinary.application.shared.ports.out.PetsServicePort;
+import com.MyAnimaLog.Veterinary.application.shared.ports.out.UserServicePort;
 import com.MyAnimaLog.Veterinary.application.shared.services.VeterinaryAuthorizationService;
 import com.MyAnimaLog.Veterinary.domain.patients.model.VeterinaryPatient;
 import com.MyAnimaLog.Veterinary.domain.security.Permission;
@@ -19,6 +21,10 @@ import java.util.UUID;
  * llamada en lote</strong> para toda la página (nunca una por fila). Si Pets no responde, la
  * excepción de {@code PetsServicePort} se propaga tal cual (503): mostrar el snapshot viejo en su
  * lugar daría información potencialmente desactualizada como si fuera actual.
+ *
+ * <p>También repara (best-effort, {@link PatientClaimReconciler}) el límite conocido de
+ * WALKIN_CONTRATO.md §7: un paciente walk-in que Pets reporta {@code CLAIMED} pero que por una
+ * caída del internal {@code claimed} nunca llegó a vincularse en Veterinary.
  */
 @Service
 @RequiredArgsConstructor
@@ -29,7 +35,9 @@ public class ListVeterinaryPatientsService implements ListVeterinaryPatientsUseC
 
     private final VeterinaryAuthorizationService authorizationService;
     private final VeterinaryPatientRepositoryPort patientRepositoryPort;
+    private final UserVeterinaryLinkRepositoryPort linkRepositoryPort;
     private final PetsServicePort petsServicePort;
+    private final UserServicePort userServicePort;
 
     @Override
     public ListVeterinaryPatientsResponse list(UUID veterinaryId, Integer page, Integer size) {
@@ -43,6 +51,14 @@ public class ListVeterinaryPatientsService implements ListVeterinaryPatientsUseC
 
         Map<UUID, PetsServicePort.PetInfo> pets = petsServicePort.getPets(
                 result.items().stream().map(VeterinaryPatient::getPetId).distinct().toList());
+
+        for (VeterinaryPatient patient : result.items()) {
+            PetsServicePort.PetInfo pet = pets.get(patient.getPetId());
+            if (pet != null) {
+                PatientClaimReconciler.reconcile(
+                        patientRepositoryPort, linkRepositoryPort, userServicePort, veterinaryId, patient, pet);
+            }
+        }
 
         return ListVeterinaryPatientsResponse.builder()
                 .items(result.items().stream()
