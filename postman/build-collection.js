@@ -2717,7 +2717,21 @@ const f14 = folder({
   auth: bearer('clinic_token'),
   description: [
     'Fase 4A. Lado de la clínica sobre dueños vinculados y mascotas compartidas. Token: **de',
-    'clínica**.',
+    'clínica**. Fase 4B agrega el flujo walk-in (WALKIN_CONTRATO.md).',
+    '',
+    '### Prueba de punta a punta del walk-in (Fase 4B)',
+    '',
+    '1. **POST Registrar paciente sin app (walk-in)** → guarda `walkInPetId`, `claimStatus: UNCLAIMED`.',
+    '2. **GET Detalle de un paciente** (con `petId = {{walkInPetId}}`) → confirma `origin:',
+    '   REGISTERED_BY_CLINIC` y `ownerContact` presente.',
+    '3. **POST Generar invitación de reclamo** → guarda `claimToken`/`claimExpiresAt`,',
+    '   `claimStatus: INVITED`.',
+    '4. *(Fuera de esta colección, del lado de Pets)* el dueño crea su cuenta y acepta el reclamo',
+    '   con `claimToken`; Pets llama internamente a **POST Paciente reclamado** (carpeta 12).',
+    '5. **GET Detalle de un paciente** de nuevo → `claimStatus: CLAIMED`, `ownerContact` ya no',
+    '   aparece (`null`), y el dueño ya figura como cliente vinculado (**GET Clientes**).',
+    '6. El dueño revoca (**DELETE Revocar una mascota**, con su propio token) → `access`/`shared`',
+    '   pasan a `false` igual que cualquier otro paciente.',
   ].join('\n'),
   items: [
     request({
@@ -2794,7 +2808,7 @@ const f14 = folder({
         pet: { name: 'Luna', species: 'DOG', breed: 'Criollo', sex: 'FEMALE', birthDate: '2022-03-10' },
         owner: { fullName: 'Laura Pérez', phone: '+573001234567' },
       }),
-      tests: expectStatus(201, [{ variable: 'petId', path: 'body.petId' }]),
+      tests: expectStatus(201, [{ variable: 'walkInPetId', path: 'body.petId' }]),
       examples: [
         {
           name: '201 · Paciente walk-in creado',
@@ -2807,7 +2821,9 @@ const f14 = folder({
           },
         },
         { name: '400 · Sin teléfono ni correo', status: 400, body: { code: 'OWNER_CONTACT_REQUIRED' } },
+        { name: '403 · Sin permiso (rol sin PATIENT_REGISTER o sin membresía activa)', status: 403, body: { code: 'INSUFFICIENT_PERMISSION' } },
         { name: '409 · Clínica no ACTIVE', status: 409, body: { code: 'CLINIC_NOT_ACTIVE' } },
+        { name: '503 · Pets no respondió', status: 503, body: { code: 'EXTERNAL_SERVICE_UNAVAILABLE' } },
       ],
     }),
     request({
@@ -2869,7 +2885,9 @@ const f14 = folder({
       raw: '{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{petId}}',
       description: [
         'Permiso: `CLINICAL_READ_BASIC`. Solo si está compartido **activamente**. Mismos campos de',
-        'walk-in que el listado.',
+        'walk-in que el listado. Para ver el paciente walk-in que acabás de crear, poné `petId` =',
+        '`{{walkInPetId}}` a mano (este request usa la variable genérica `petId` porque también lo',
+        'usa el flujo de la 4A).',
         '',
         '- `404 PATIENT_NOT_FOUND` — nunca se compartió, o se revocó.',
       ].join('\n'),
@@ -2900,17 +2918,24 @@ const f14 = folder({
     request({
       name: 'POST Generar invitación de reclamo (walk-in)',
       method: 'POST',
-      raw: '{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{petId}}/claim-invitation',
+      raw: '{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{walkInPetId}}/claim-invitation',
       description: [
         'Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica',
         'que registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`',
         '(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).',
         '',
-        '- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica.',
-        '- `409 ALREADY_CLAIMED`.',
+        'Guarda `claimToken` (último segmento de `inviteLink`) y `claimExpiresAt`, para usarlos del',
+        'lado de Pets (preview/accept, fuera de esta colección) sin tener que copiarlos a mano.',
+        '',
+        '- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica (de otra clínica, o',
+        '  nunca registrado como walk-in: mismo error para los dos casos).',
+        '- `409 ALREADY_CLAIMED` — la mascota ya fue reclamada.',
         '- `409 CLINIC_NOT_ACTIVE`.',
       ].join('\n'),
-      tests: expectStatus(200),
+      tests: expectStatus(200, [
+        { variable: 'claimToken', path: "body.inviteLink && body.inviteLink.split('/').pop()" },
+        { variable: 'claimExpiresAt', path: 'body.expiresAt' },
+      ]),
       examples: [
         {
           name: '200 · Invitación generada',
@@ -3060,12 +3085,17 @@ const f12 = folder({
     request({
       name: 'POST Paciente reclamado (walk-in)',
       method: 'POST',
-      raw: '{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{petId}}/claimed',
+      raw: '{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{walkInPetId}}/claimed',
       description: [
-        'Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo.',
+        'Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo (en esta',
+        'colección no hay request de Pets — simulá la llamada a mano con esta, usando el `userId` de',
+        'la cuenta que aceptó el reclamo).',
         '`userId` es el dueño que reclamó (nunca del body de un usuario final). Responde `204` y es',
-        '**idempotente**: crea o reactiva el vínculo `LINKED` del dueño (mismo camino que',
-        '`LinkToVeterinary`, Fase 4A) y le asigna `grantedBy` al paciente si todavía no lo tenía.',
+        '**idempotente**: llamarla dos veces con el mismo `userId` no vuelve a escribir nada (crea o',
+        'reactiva el vínculo `LINKED` del dueño, mismo camino que `LinkToVeterinary` de la 4A, y le',
+        'asigna `grantedBy` al paciente solo si todavía no lo tenía).',
+        '',
+        '- `401 UNAUTHENTICATED` — sin `X-Internal-Api-Key` o con una que no coincide.',
       ].join('\n'),
       headers: [{ key: 'X-Internal-Api-Key', value: '{{internal_api_key}}' }],
       body: jsonBody({
@@ -3073,7 +3103,11 @@ const f12 = folder({
         ownerContact: { fullName: 'Laura Pérez', phone: '+573001234567', email: 'laura@correo.com' },
       }),
       tests: expectStatus(204),
-      examples: [{ name: '204 · Reclamo registrado', status: 204, code: 'No Content', body: {} }],
+      examples: [
+        { name: '204 · Reclamo registrado', status: 204, code: 'No Content', body: {} },
+        { name: '204 · Repetido (idempotente, no escribe de nuevo)', status: 204, code: 'No Content', body: {} },
+        { name: '401 · Sin X-Internal-Api-Key', status: 401, body: { code: 'UNAUTHENTICATED' } },
+      ],
     }),
   ],
 });

@@ -6799,7 +6799,7 @@
     },
     {
       "name": "14 · Clientes y pacientes (clínica)",
-      "description": "Fase 4A. Lado de la clínica sobre dueños vinculados y mascotas compartidas. Token: **de\nclínica**.",
+      "description": "Fase 4A. Lado de la clínica sobre dueños vinculados y mascotas compartidas. Token: **de\nclínica**. Fase 4B agrega el flujo walk-in (WALKIN_CONTRATO.md).\n\n### Prueba de punta a punta del walk-in (Fase 4B)\n\n1. **POST Registrar paciente sin app (walk-in)** → guarda `walkInPetId`, `claimStatus: UNCLAIMED`.\n2. **GET Detalle de un paciente** (con `petId = {{walkInPetId}}`) → confirma `origin:\n   REGISTERED_BY_CLINIC` y `ownerContact` presente.\n3. **POST Generar invitación de reclamo** → guarda `claimToken`/`claimExpiresAt`,\n   `claimStatus: INVITED`.\n4. *(Fuera de esta colección, del lado de Pets)* el dueño crea su cuenta y acepta el reclamo\n   con `claimToken`; Pets llama internamente a **POST Paciente reclamado** (carpeta 12).\n5. **GET Detalle de un paciente** de nuevo → `claimStatus: CLAIMED`, `ownerContact` ya no\n   aparece (`null`), y el dueño ya figura como cliente vinculado (**GET Clientes**).\n6. El dueño revoca (**DELETE Revocar una mascota**, con su propio token) → `access`/`shared`\n   pasan a `false` igual que cualquier otro paciente.",
       "item": [
         {
           "name": "GET Clientes",
@@ -7002,8 +7002,8 @@
                   "if (pm.response.code === 201) {",
                   "    const body = pm.response.json();",
                   "    if (body.petId) {",
-                  "        pm.environment.set(\"petId\", body.petId);",
-                  "        console.log(\"petId =\", body.petId);",
+                  "        pm.environment.set(\"walkInPetId\", body.petId);",
+                  "        console.log(\"walkInPetId =\", body.petId);",
                   "    }",
                   "}"
                 ]
@@ -7104,6 +7104,52 @@
               "body": "{\n  \"code\": \"OWNER_CONTACT_REQUIRED\"\n}"
             },
             {
+              "name": "403 · Sin permiso (rol sin PATIENT_REGISTER o sin membresía activa)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/walk-in",
+                  "host": [
+                    "{{vet_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "veterinary",
+                    "{{veterinaryId}}",
+                    "patients",
+                    "walk-in"
+                  ]
+                },
+                "description": "Fase 4B (WALKIN_CONTRATO.md §6.1). Permiso: `PATIENT_REGISTER` (los 5 roles de clínica). La\nclínica registra la mascota de un dueño sin app: crea la mascota en Pets sin dueño real y\nuna fila `GRANTED`/`REGISTERED_BY_CLINIC` en `veterinary_patients`.\n\n`owner.fullName` obligatorio; al menos uno entre `phone` y `email`.\n\n- `400 OWNER_CONTACT_REQUIRED` — falta `fullName`, o no hay `phone` ni `email`.\n- `400 INVALID_PHONE` / `400 VALIDATION_ERROR` — Pets rechazó los datos.\n- `409 CLINIC_NOT_ACTIVE`.\n- `503 EXTERNAL_SERVICE_UNAVAILABLE` — Pets no respondió.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"pet\": {\n    \"name\": \"Luna\",\n    \"species\": \"DOG\",\n    \"breed\": \"Criollo\",\n    \"sex\": \"FEMALE\",\n    \"birthDate\": \"2022-03-10\"\n  },\n  \"owner\": {\n    \"fullName\": \"Laura Pérez\",\n    \"phone\": \"+573001234567\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"code\": \"INSUFFICIENT_PERMISSION\"\n}"
+            },
+            {
               "name": "409 · Clínica no ACTIVE",
               "originalRequest": {
                 "method": "POST",
@@ -7148,6 +7194,52 @@
               ],
               "cookie": [],
               "body": "{\n  \"code\": \"CLINIC_NOT_ACTIVE\"\n}"
+            },
+            {
+              "name": "503 · Pets no respondió",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/walk-in",
+                  "host": [
+                    "{{vet_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "veterinary",
+                    "{{veterinaryId}}",
+                    "patients",
+                    "walk-in"
+                  ]
+                },
+                "description": "Fase 4B (WALKIN_CONTRATO.md §6.1). Permiso: `PATIENT_REGISTER` (los 5 roles de clínica). La\nclínica registra la mascota de un dueño sin app: crea la mascota en Pets sin dueño real y\nuna fila `GRANTED`/`REGISTERED_BY_CLINIC` en `veterinary_patients`.\n\n`owner.fullName` obligatorio; al menos uno entre `phone` y `email`.\n\n- `400 OWNER_CONTACT_REQUIRED` — falta `fullName`, o no hay `phone` ni `email`.\n- `400 INVALID_PHONE` / `400 VALIDATION_ERROR` — Pets rechazó los datos.\n- `409 CLINIC_NOT_ACTIVE`.\n- `503 EXTERNAL_SERVICE_UNAVAILABLE` — Pets no respondió.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"pet\": {\n    \"name\": \"Luna\",\n    \"species\": \"DOG\",\n    \"breed\": \"Criollo\",\n    \"sex\": \"FEMALE\",\n    \"birthDate\": \"2022-03-10\"\n  },\n  \"owner\": {\n    \"fullName\": \"Laura Pérez\",\n    \"phone\": \"+573001234567\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 503,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"code\": \"EXTERNAL_SERVICE_UNAVAILABLE\"\n}"
             }
           ]
         },
@@ -7255,7 +7347,7 @@
                 "{{petId}}"
               ]
             },
-            "description": "Permiso: `CLINICAL_READ_BASIC`. Solo si está compartido **activamente**. Mismos campos de\nwalk-in que el listado.\n\n- `404 PATIENT_NOT_FOUND` — nunca se compartió, o se revocó."
+            "description": "Permiso: `CLINICAL_READ_BASIC`. Solo si está compartido **activamente**. Mismos campos de\nwalk-in que el listado. Para ver el paciente walk-in que acabás de crear, poné `petId` =\n`{{walkInPetId}}` a mano (este request usa la variable genérica `petId` porque también lo\nusa el flujo de la 4A).\n\n- `404 PATIENT_NOT_FOUND` — nunca se compartió, o se revocó."
           },
           "event": [
             {
@@ -7289,7 +7381,7 @@
                     "{{petId}}"
                   ]
                 },
-                "description": "Permiso: `CLINICAL_READ_BASIC`. Solo si está compartido **activamente**. Mismos campos de\nwalk-in que el listado.\n\n- `404 PATIENT_NOT_FOUND` — nunca se compartió, o se revocó."
+                "description": "Permiso: `CLINICAL_READ_BASIC`. Solo si está compartido **activamente**. Mismos campos de\nwalk-in que el listado. Para ver el paciente walk-in que acabás de crear, poné `petId` =\n`{{walkInPetId}}` a mano (este request usa la variable genérica `petId` porque también lo\nusa el flujo de la 4A).\n\n- `404 PATIENT_NOT_FOUND` — nunca se compartió, o se revocó."
               },
               "status": "OK",
               "code": 200,
@@ -7321,7 +7413,7 @@
                     "{{petId}}"
                   ]
                 },
-                "description": "Permiso: `CLINICAL_READ_BASIC`. Solo si está compartido **activamente**. Mismos campos de\nwalk-in que el listado.\n\n- `404 PATIENT_NOT_FOUND` — nunca se compartió, o se revocó."
+                "description": "Permiso: `CLINICAL_READ_BASIC`. Solo si está compartido **activamente**. Mismos campos de\nwalk-in que el listado. Para ver el paciente walk-in que acabás de crear, poné `petId` =\n`{{walkInPetId}}` a mano (este request usa la variable genérica `petId` porque también lo\nusa el flujo de la 4A).\n\n- `404 PATIENT_NOT_FOUND` — nunca se compartió, o se revocó."
               },
               "status": "OK",
               "code": 404,
@@ -7343,7 +7435,7 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{petId}}/claim-invitation",
+              "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{walkInPetId}}/claim-invitation",
               "host": [
                 "{{vet_url}}"
               ],
@@ -7352,11 +7444,11 @@
                 "veterinary",
                 "{{veterinaryId}}",
                 "patients",
-                "{{petId}}",
+                "{{walkInPetId}}",
                 "claim-invitation"
               ]
             },
-            "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica.\n- `409 ALREADY_CLAIMED`.\n- `409 CLINIC_NOT_ACTIVE`."
+            "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\nGuarda `claimToken` (último segmento de `inviteLink`) y `claimExpiresAt`, para usarlos del\nlado de Pets (preview/accept, fuera de esta colección) sin tener que copiarlos a mano.\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica (de otra clínica, o\n  nunca registrado como walk-in: mismo error para los dos casos).\n- `409 ALREADY_CLAIMED` — la mascota ya fue reclamada.\n- `409 CLINIC_NOT_ACTIVE`."
           },
           "event": [
             {
@@ -7366,7 +7458,19 @@
                 "exec": [
                   "pm.test(\"status 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});"
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    if (body.inviteLink && body.inviteLink.split('/').pop()) {",
+                  "        pm.environment.set(\"claimToken\", body.inviteLink && body.inviteLink.split('/').pop());",
+                  "        console.log(\"claimToken =\", body.inviteLink && body.inviteLink.split('/').pop());",
+                  "    }",
+                  "    if (body.expiresAt) {",
+                  "        pm.environment.set(\"claimExpiresAt\", body.expiresAt);",
+                  "        console.log(\"claimExpiresAt =\", body.expiresAt);",
+                  "    }",
+                  "}"
                 ]
               }
             }
@@ -7378,7 +7482,7 @@
                 "method": "POST",
                 "header": [],
                 "url": {
-                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{petId}}/claim-invitation",
+                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{walkInPetId}}/claim-invitation",
                   "host": [
                     "{{vet_url}}"
                   ],
@@ -7387,11 +7491,11 @@
                     "veterinary",
                     "{{veterinaryId}}",
                     "patients",
-                    "{{petId}}",
+                    "{{walkInPetId}}",
                     "claim-invitation"
                   ]
                 },
-                "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica.\n- `409 ALREADY_CLAIMED`.\n- `409 CLINIC_NOT_ACTIVE`."
+                "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\nGuarda `claimToken` (último segmento de `inviteLink`) y `claimExpiresAt`, para usarlos del\nlado de Pets (preview/accept, fuera de esta colección) sin tener que copiarlos a mano.\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica (de otra clínica, o\n  nunca registrado como walk-in: mismo error para los dos casos).\n- `409 ALREADY_CLAIMED` — la mascota ya fue reclamada.\n- `409 CLINIC_NOT_ACTIVE`."
               },
               "status": "OK",
               "code": 200,
@@ -7411,7 +7515,7 @@
                 "method": "POST",
                 "header": [],
                 "url": {
-                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{petId}}/claim-invitation",
+                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{walkInPetId}}/claim-invitation",
                   "host": [
                     "{{vet_url}}"
                   ],
@@ -7420,11 +7524,11 @@
                     "veterinary",
                     "{{veterinaryId}}",
                     "patients",
-                    "{{petId}}",
+                    "{{walkInPetId}}",
                     "claim-invitation"
                   ]
                 },
-                "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica.\n- `409 ALREADY_CLAIMED`.\n- `409 CLINIC_NOT_ACTIVE`."
+                "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\nGuarda `claimToken` (último segmento de `inviteLink`) y `claimExpiresAt`, para usarlos del\nlado de Pets (preview/accept, fuera de esta colección) sin tener que copiarlos a mano.\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica (de otra clínica, o\n  nunca registrado como walk-in: mismo error para los dos casos).\n- `409 ALREADY_CLAIMED` — la mascota ya fue reclamada.\n- `409 CLINIC_NOT_ACTIVE`."
               },
               "status": "OK",
               "code": 404,
@@ -7444,7 +7548,7 @@
                 "method": "POST",
                 "header": [],
                 "url": {
-                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{petId}}/claim-invitation",
+                  "raw": "{{vet_url}}/api/veterinary/{{veterinaryId}}/patients/{{walkInPetId}}/claim-invitation",
                   "host": [
                     "{{vet_url}}"
                   ],
@@ -7453,11 +7557,11 @@
                     "veterinary",
                     "{{veterinaryId}}",
                     "patients",
-                    "{{petId}}",
+                    "{{walkInPetId}}",
                     "claim-invitation"
                   ]
                 },
-                "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica.\n- `409 ALREADY_CLAIMED`.\n- `409 CLINIC_NOT_ACTIVE`."
+                "description": "Fase 4B (WALKIN_CONTRATO.md §6.2). Permiso: `PATIENT_REGISTER`. Sin cuerpo. Solo la clínica\nque registró el paciente walk-in puede pedirla. `inviteLink` se arma con `CLAIM_BASE_URL`\n(variable nueva; vacía = enlace sin dominio, el token sigue sirviendo a mano).\n\nGuarda `claimToken` (último segmento de `inviteLink`) y `claimExpiresAt`, para usarlos del\nlado de Pets (preview/accept, fuera de esta colección) sin tener que copiarlos a mano.\n\n- `404 PATIENT_NOT_FOUND` — no es un paciente walk-in de esta clínica (de otra clínica, o\n  nunca registrado como walk-in: mismo error para los dos casos).\n- `409 ALREADY_CLAIMED` — la mascota ya fue reclamada.\n- `409 CLINIC_NOT_ACTIVE`."
               },
               "status": "OK",
               "code": 409,
@@ -9059,7 +9163,7 @@
               }
             ],
             "url": {
-              "raw": "{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{petId}}/claimed",
+              "raw": "{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{walkInPetId}}/claimed",
               "host": [
                 "{{vet_url}}"
               ],
@@ -9068,11 +9172,11 @@
                 "veterinaries",
                 "{{veterinaryId}}",
                 "patients",
-                "{{petId}}",
+                "{{walkInPetId}}",
                 "claimed"
               ]
             },
-            "description": "Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo.\n`userId` es el dueño que reclamó (nunca del body de un usuario final). Responde `204` y es\n**idempotente**: crea o reactiva el vínculo `LINKED` del dueño (mismo camino que\n`LinkToVeterinary`, Fase 4A) y le asigna `grantedBy` al paciente si todavía no lo tenía.",
+            "description": "Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo (en esta\ncolección no hay request de Pets — simulá la llamada a mano con esta, usando el `userId` de\nla cuenta que aceptó el reclamo).\n`userId` es el dueño que reclamó (nunca del body de un usuario final). Responde `204` y es\n**idempotente**: llamarla dos veces con el mismo `userId` no vuelve a escribir nada (crea o\nreactiva el vínculo `LINKED` del dueño, mismo camino que `LinkToVeterinary` de la 4A, y le\nasigna `grantedBy` al paciente solo si todavía no lo tenía).\n\n- `401 UNAUTHENTICATED` — sin `X-Internal-Api-Key` o con una que no coincide.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"userId\": \"{{memberUserId}}\",\n  \"ownerContact\": {\n    \"fullName\": \"Laura Pérez\",\n    \"phone\": \"+573001234567\",\n    \"email\": \"laura@correo.com\"\n  }\n}",
@@ -9108,7 +9212,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{petId}}/claimed",
+                  "raw": "{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{walkInPetId}}/claimed",
                   "host": [
                     "{{vet_url}}"
                   ],
@@ -9117,11 +9221,11 @@
                     "veterinaries",
                     "{{veterinaryId}}",
                     "patients",
-                    "{{petId}}",
+                    "{{walkInPetId}}",
                     "claimed"
                   ]
                 },
-                "description": "Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo.\n`userId` es el dueño que reclamó (nunca del body de un usuario final). Responde `204` y es\n**idempotente**: crea o reactiva el vínculo `LINKED` del dueño (mismo camino que\n`LinkToVeterinary`, Fase 4A) y le asigna `grantedBy` al paciente si todavía no lo tenía.",
+                "description": "Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo (en esta\ncolección no hay request de Pets — simulá la llamada a mano con esta, usando el `userId` de\nla cuenta que aceptó el reclamo).\n`userId` es el dueño que reclamó (nunca del body de un usuario final). Responde `204` y es\n**idempotente**: llamarla dos veces con el mismo `userId` no vuelve a escribir nada (crea o\nreactiva el vínculo `LINKED` del dueño, mismo camino que `LinkToVeterinary` de la 4A, y le\nasigna `grantedBy` al paciente solo si todavía no lo tenía).\n\n- `401 UNAUTHENTICATED` — sin `X-Internal-Api-Key` o con una que no coincide.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"userId\": \"{{memberUserId}}\",\n  \"ownerContact\": {\n    \"fullName\": \"Laura Pérez\",\n    \"phone\": \"+573001234567\",\n    \"email\": \"laura@correo.com\"\n  }\n}",
@@ -9143,6 +9247,100 @@
               ],
               "cookie": [],
               "body": "{}"
+            },
+            {
+              "name": "204 · Repetido (idempotente, no escribe de nuevo)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Internal-Api-Key",
+                    "value": "{{internal_api_key}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{walkInPetId}}/claimed",
+                  "host": [
+                    "{{vet_url}}"
+                  ],
+                  "path": [
+                    "internal",
+                    "veterinaries",
+                    "{{veterinaryId}}",
+                    "patients",
+                    "{{walkInPetId}}",
+                    "claimed"
+                  ]
+                },
+                "description": "Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo (en esta\ncolección no hay request de Pets — simulá la llamada a mano con esta, usando el `userId` de\nla cuenta que aceptó el reclamo).\n`userId` es el dueño que reclamó (nunca del body de un usuario final). Responde `204` y es\n**idempotente**: llamarla dos veces con el mismo `userId` no vuelve a escribir nada (crea o\nreactiva el vínculo `LINKED` del dueño, mismo camino que `LinkToVeterinary` de la 4A, y le\nasigna `grantedBy` al paciente solo si todavía no lo tenía).\n\n- `401 UNAUTHENTICATED` — sin `X-Internal-Api-Key` o con una que no coincide.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"userId\": \"{{memberUserId}}\",\n  \"ownerContact\": {\n    \"fullName\": \"Laura Pérez\",\n    \"phone\": \"+573001234567\",\n    \"email\": \"laura@correo.com\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "No Content",
+              "code": 204,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{}"
+            },
+            {
+              "name": "401 · Sin X-Internal-Api-Key",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Internal-Api-Key",
+                    "value": "{{internal_api_key}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{vet_url}}/internal/veterinaries/{{veterinaryId}}/patients/{{walkInPetId}}/claimed",
+                  "host": [
+                    "{{vet_url}}"
+                  ],
+                  "path": [
+                    "internal",
+                    "veterinaries",
+                    "{{veterinaryId}}",
+                    "patients",
+                    "{{walkInPetId}}",
+                    "claimed"
+                  ]
+                },
+                "description": "Fase 4B (WALKIN_CONTRATO.md §7). Lo llama **Pets** después de confirmar un reclamo (en esta\ncolección no hay request de Pets — simulá la llamada a mano con esta, usando el `userId` de\nla cuenta que aceptó el reclamo).\n`userId` es el dueño que reclamó (nunca del body de un usuario final). Responde `204` y es\n**idempotente**: llamarla dos veces con el mismo `userId` no vuelve a escribir nada (crea o\nreactiva el vínculo `LINKED` del dueño, mismo camino que `LinkToVeterinary` de la 4A, y le\nasigna `grantedBy` al paciente solo si todavía no lo tenía).\n\n- `401 UNAUTHENTICATED` — sin `X-Internal-Api-Key` o con una que no coincide.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"userId\": \"{{memberUserId}}\",\n  \"ownerContact\": {\n    \"fullName\": \"Laura Pérez\",\n    \"phone\": \"+573001234567\",\n    \"email\": \"laura@correo.com\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"code\": \"UNAUTHENTICATED\"\n}"
             }
           ]
         }
